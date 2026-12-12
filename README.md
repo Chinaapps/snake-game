@@ -2,6 +2,13 @@
 
 一个纯 HTML / CSS / JavaScript 实现的现代风格贪吃蛇小游戏，无需任何构建工具或外部依赖，打开即玩，可直接部署到 GitHub Pages。
 
+## 🎮 在线试玩
+
+- **立即游玩（GitHub Pages）**：<https://chinaapps.github.io/snake-game/>
+- **源码仓库**：<https://github.com/Chinaapps/snake-game>
+
+> 打开链接即可在浏览器中直接游玩，无需安装任何东西；手机端可滑动屏幕或使用虚拟方向键。
+
 ## ✨ 功能特性
 
 - **双操控方式**
