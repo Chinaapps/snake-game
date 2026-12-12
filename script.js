@@ -248,6 +248,10 @@
       overlayTitle.textContent = '已暂停';
       overlayText.innerHTML = '休息一下，按 <kbd>空格</kbd> 或点击按钮继续';
       overlayBtn.textContent = '继续游戏';
+    } else if (type === 'cheatOff') {
+      overlayTitle.textContent = '已退出开挂';
+      overlayText.innerHTML = '蛇已收拾好，按 <kbd>空格</kbd> 或点击按钮继续正常模式';
+      overlayBtn.textContent = '继续游戏';
     } else if (type === 'over') {
       extra = extra || {};
       overlayTitle.textContent = extra.win ? '恭喜通关！' : '游戏结束';
@@ -722,17 +726,31 @@
         startGame();
         return;
       }
+      if (state === 'paused') resumeGame(); // 暂停中点开挂 = 直接继续跑
       buildCheatFoods();
       // 开挂模式放慢上限，避免高等级下快到无法操作
       if (interval < CHEAT_MIN_INTERVAL) interval = CHEAT_MIN_INTERVAL;
     } else {
       cheatFoods.clear();
-      // 关闭开挂后恢复该等级应有的正常速度
-      interval = Math.max(MIN_INTERVAL, BASE_INTERVAL - (level - 1) * SPEED_STEP);
-      // 收拾蛇身形状并修正朝向，保证关闭后不会立刻撞墙 / 撞自己
-      if (state === 'running') sanitizeAfterCheatOff();
+      // 关闭开挂：速度等级从头算（否则开挂刷出的高等级会让正常模式快到没法玩），分数保留
+      level = 1;
+      foodEaten = 0;
+      interval = BASE_INTERVAL;
+      updateHud();
+      // 收拾蛇身形状并修正朝向，随后暂停，等玩家准备好再继续（避免一关就撞死）
+      var wasRunning = state === 'running';
+      if (wasRunning) {
+        sanitizeAfterCheatOff();
+        state = 'paused';
+        updatePauseIcon();
+      }
       // 恢复正常单食物：若原食物被蛇身压住或处于通关态，则重新随机放置
       if (state !== 'over' && (food.x < 0 || foodOnSnake())) placeFood();
+      if (wasRunning) {
+        showOverlay('cheatOff');
+        draw(performance.now());
+        return;
+      }
     }
     draw(performance.now());
   }
