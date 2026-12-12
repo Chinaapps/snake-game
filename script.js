@@ -16,6 +16,9 @@
   var SPEED_STEP = 12;           // 每升一级减少的间隔 ms
   var FOOD_PER_LEVEL = 5;        // 每吃 5 个食物升一级
   var SCORE_PER_FOOD = 10;       // 每个食物得分
+  var MAX_CHEAT_LEN = 28;        // 开挂模式蛇身最大节数（防止整屏被蛇身糊满）
+  var CHEAT_MIN_INTERVAL = 110;  // 开挂模式最快移动间隔，太快无法操作
+  var MAX_SAFE_LEN = 8;          // 关闭开挂时蛇身收敛到的安全长度
   var BEST_KEY = 'snake-game-best-score';
   var MUTE_KEY = 'snake-game-muted';
 
@@ -325,20 +328,35 @@
 
     var head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
 
-    // 撞墙
+    // 撞墙：开挂模式无敌，从对面穿出；普通模式判定结束
     if (head.x < 0 || head.y < 0 || head.x >= GRID || head.y >= GRID) {
-      gameOver(false);
-      return;
+      if (cheatMode) {
+        head.x = (head.x + GRID) % GRID;
+        head.y = (head.y + GRID) % GRID;
+      } else {
+        gameOver(false);
+        return;
+      }
     }
 
     var headIdx = cellIdx(head.x, head.y);
     var willEat = cheatMode ? cheatFoods.has(headIdx) : (head.x === food.x && head.y === food.y);
-    // 不吃食物时尾巴会移走，因此尾格不算碰撞；吃食物时蛇身增长，尾格仍算碰撞
-    var bodyToCheck = willEat ? snake : snake.slice(0, -1);
-    for (var i = 0; i < bodyToCheck.length; i++) {
-      if (bodyToCheck[i].x === head.x && bodyToCheck[i].y === head.y) {
-        gameOver(false);
-        return;
+    // 撞自身：开挂模式无敌，穿身而过并把撞到的那段尾巴截掉（保持蛇身不重叠）；普通模式才判定结束
+    if (cheatMode) {
+      for (var c = 1; c < snake.length; c++) {
+        if (snake[c].x === head.x && snake[c].y === head.y) {
+          snake.length = c; // 截掉从该节到尾部，避免蛇身纠缠成死结
+          break;
+        }
+      }
+    } else {
+      // 不吃食物时尾巴会移走，因此尾格不算碰撞；吃食物时蛇身增长，尾格仍算碰撞
+      var bodyToCheck = willEat ? snake : snake.slice(0, -1);
+      for (var i = 0; i < bodyToCheck.length; i++) {
+        if (bodyToCheck[i].x === head.x && bodyToCheck[i].y === head.y) {
+          gameOver(false);
+          return;
+        }
       }
     }
 
@@ -350,10 +368,13 @@
       var newLevel = Math.floor(foodEaten / FOOD_PER_LEVEL) + 1;
       if (newLevel !== level) {
         level = newLevel;
-        interval = Math.max(MIN_INTERVAL, BASE_INTERVAL - (level - 1) * SPEED_STEP);
+        var floorInterval = cheatMode ? CHEAT_MIN_INTERVAL : MIN_INTERVAL;
+        interval = Math.max(floorInterval, BASE_INTERVAL - (level - 1) * SPEED_STEP);
       }
       if (cheatMode) {
         cheatFoods.delete(headIdx);
+        // 无敌模式限制蛇身长度：吃满上限后只计分不变长，避免蛇身糊满整屏
+        if (snake.length > MAX_CHEAT_LEN) snake.pop();
       } else {
         placeFood();
       }
@@ -647,15 +668,69 @@
     return false;
   }
 
+  // 关闭开挂时收拾蛇身：把无敌缠绕态整理成能正常继续的形状，避免一关就撞死
+  function sanitizeAfterCheatOff() {
+    if (!snake.length) return;
+    // 无敌模式下蛇身通常很长且缠绕，先收到安全长度，再保证前方让出通路
+    if (snake.length > MAX_SAFE_LEN) snake.length = MAX_SAFE_LEN;
+    var head = snake[0];
+    function occupied(x, y) {
+      for (var i = 1; i < snake.length; i++) {
+        if (snake[i].x === x && snake[i].y === y) return true;
+      }
+      return false;
+    }
+    var guard = GRID * GRID;
+    while (snake.length > 1 && guard > 0) {
+      guard -= 1;
+      var nx = head.x + dir.x;
+      var ny = head.y + dir.y;
+      var out = nx < 0 || ny < 0 || nx >= GRID || ny >= GRID;
+      if (!out && occupied(nx, ny)) {
+        snake.pop(); // 前方被自己占着，去掉尾巴直到让出通路
+        continue;
+      }
+      if (out) {
+        // 前方是墙：换一个能走的朝向（先侧向，再反向）
+        var cands = [
+          { x: dir.y, y: -dir.x },
+          { x: -dir.y, y: dir.x },
+          { x: -dir.x, y: -dir.y }
+        ];
+        for (var k = 0; k < cands.length; k++) {
+          var cx = head.x + cands[k].x;
+          var cy = head.y + cands[k].y;
+          if (cx < 0 || cy < 0 || cx >= GRID || cy >= GRID) continue;
+          if (occupied(cx, cy)) continue;
+          dir = cands[k];
+          dirQueue = [];
+          break;
+        }
+      }
+      break;
+    }
+  }
+
   function setCheatMode(on) {
     cheatMode = !!on;
     cheatBtn.classList.toggle('active', cheatMode);
     cheatBtn.setAttribute('aria-pressed', cheatMode ? 'true' : 'false');
     if (cheatMode) {
       if (!cheatSprites) cheatSprites = makeBeanSprites();
+      if (state === 'over') {
+        // 开挂模式下即使上一局已经结束，点开也能直接重开一局
+        startGame();
+        return;
+      }
       buildCheatFoods();
+      // 开挂模式放慢上限，避免高等级下快到无法操作
+      if (interval < CHEAT_MIN_INTERVAL) interval = CHEAT_MIN_INTERVAL;
     } else {
       cheatFoods.clear();
+      // 关闭开挂后恢复该等级应有的正常速度
+      interval = Math.max(MIN_INTERVAL, BASE_INTERVAL - (level - 1) * SPEED_STEP);
+      // 收拾蛇身形状并修正朝向，保证关闭后不会立刻撞墙 / 撞自己
+      if (state === 'running') sanitizeAfterCheatOff();
       // 恢复正常单食物：若原食物被蛇身压住或处于通关态，则重新随机放置
       if (state !== 'over' && (food.x < 0 || foodOnSnake())) placeFood();
     }
