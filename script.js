@@ -36,6 +36,7 @@
   var iconSoundOn = document.getElementById('iconSoundOn');
   var iconSoundOff = document.getElementById('iconSoundOff');
   var dpad = document.getElementById('dpad');
+  var cheatBtn = document.getElementById('cheatBtn');
 
   /* ---------------- 游戏状态 ---------------- */
   var state = 'ready';           // ready | running | paused | over
@@ -53,6 +54,11 @@
   var muted = loadMuted();
   var audioCtx = null;
   var foodPulse = 0;
+
+  /* ---------------- 开挂模式状态 ---------------- */
+  var cheatMode = false;            // 是否开启开挂版
+  var cheatFoods = new Map();       // 满屏红豆：数值键 idx = y*GRID+x -> 配色变体
+  var cheatSprites = null;          // 预渲染红豆精灵（避免每帧创建渐变对象）
 
   /* ---------------- 画布高清适配 ---------------- */
   function setupCanvas() {
@@ -161,6 +167,7 @@
     lastTick = 0;
     placeFood();
     updateHud();
+    if (cheatMode) buildCheatFoods();
     draw(0);
   }
 
@@ -324,8 +331,9 @@
       return;
     }
 
-    var willEat = (head.x === food.x && head.y === food.y);
-    // 不吃食物时尾巴会移走，因此尾格不算碰撞
+    var headIdx = cellIdx(head.x, head.y);
+    var willEat = cheatMode ? cheatFoods.has(headIdx) : (head.x === food.x && head.y === food.y);
+    // 不吃食物时尾巴会移走，因此尾格不算碰撞；吃食物时蛇身增长，尾格仍算碰撞
     var bodyToCheck = willEat ? snake : snake.slice(0, -1);
     for (var i = 0; i < bodyToCheck.length; i++) {
       if (bodyToCheck[i].x === head.x && bodyToCheck[i].y === head.y) {
@@ -344,12 +352,19 @@
         level = newLevel;
         interval = Math.max(MIN_INTERVAL, BASE_INTERVAL - (level - 1) * SPEED_STEP);
       }
-      placeFood();
+      if (cheatMode) {
+        cheatFoods.delete(headIdx);
+      } else {
+        placeFood();
+      }
       soundEat();
       updateHud();
     } else {
       snake.pop();
     }
+
+    // 开挂模式：移动后移除压在蛇身下的豆子，并给新空出的格子补豆，保证始终满屏
+    if (cheatMode) reconcileCheatFoods();
   }
 
   /* ---------------- 绘制 ---------------- */
@@ -373,10 +388,14 @@
     }
 
     drawFood(now);
-    drawSnake();
+    drawSnake(now);
   }
 
   function drawFood(now) {
+    if (cheatMode) {
+      drawCheatFoods(now);
+      return;
+    }
     if (food.x < 0) return;
     var cx = food.x * CELL + CELL / 2;
     var cy = food.y * CELL + CELL / 2;
@@ -424,7 +443,11 @@
     ctx.closePath();
   }
 
-  function drawSnake() {
+  function drawSnake(now) {
+    if (cheatMode) {
+      drawCheatSnake(now);
+      return;
+    }
     var len = snake.length;
     for (var i = len - 1; i >= 0; i--) {
       var seg = snake[i];
@@ -496,6 +519,147 @@
     ctx.arc(e1.x + dir.x * 1.1, e1.y + dir.y * 1.1, pupils, 0, Math.PI * 2);
     ctx.arc(e2.x + dir.x * 1.1, e2.y + dir.y * 1.1, pupils, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  /* ---------------- 开挂模式：满屏红豆 + 彩虹蛇身 ---------------- */
+  function cellIdx(x, y) {
+    return y * GRID + x;
+  }
+
+  // 开启时：把所有非蛇身格子铺满红豆
+  function buildCheatFoods() {
+    cheatFoods.clear();
+    var occupied = {};
+    for (var i = 0; i < snake.length; i++) {
+      occupied[cellIdx(snake[i].x, snake[i].y)] = true;
+    }
+    for (var y = 0; y < GRID; y++) {
+      for (var x = 0; x < GRID; x++) {
+        var idx = cellIdx(x, y);
+        if (!occupied[idx]) cheatFoods.set(idx, (x * 7 + y * 13) % 3);
+      }
+    }
+  }
+
+  // 每次移动后：移除压在蛇身下的豆子，并给新空出的格子补豆，保证始终满屏
+  function reconcileCheatFoods() {
+    var occupied = {};
+    for (var i = 0; i < snake.length; i++) {
+      occupied[cellIdx(snake[i].x, snake[i].y)] = true;
+    }
+    cheatFoods.forEach(function (_variant, idx) {
+      if (occupied[idx]) cheatFoods.delete(idx);
+    });
+    for (var y = 0; y < GRID; y++) {
+      for (var x = 0; x < GRID; x++) {
+        var idx = cellIdx(x, y);
+        if (!occupied[idx] && !cheatFoods.has(idx)) {
+          cheatFoods.set(idx, (x * 7 + y * 13) % 3);
+        }
+      }
+    }
+  }
+
+  // 预渲染 3 种红色系豆子精灵（含光晕），避免每帧创建渐变对象
+  function makeBeanSprites() {
+    var palettes = [
+      { glow: 'rgba(255,70,70,0.55)', hi: '#ffb3b3', mid: '#ff4d4d', edge: '#b91c1c' },
+      { glow: 'rgba(255,120,60,0.50)', hi: '#ffd0a8', mid: '#fb7185', edge: '#be123c' },
+      { glow: 'rgba(255,45,110,0.55)', hi: '#ffc2d4', mid: '#f43f5e', edge: '#9f1239' }
+    ];
+    return palettes.map(function (p) {
+      var c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      var g = c.getContext('2d');
+      var cx = 32, cy = 32, r = 15;
+      var glow = g.createRadialGradient(cx, cy, r * 0.3, cx, cy, r * 2.1);
+      glow.addColorStop(0, p.glow);
+      glow.addColorStop(1, 'rgba(255,60,60,0)');
+      g.fillStyle = glow;
+      g.beginPath();
+      g.arc(cx, cy, r * 2.1, 0, Math.PI * 2);
+      g.fill();
+      var body = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.15, cx, cy, r);
+      body.addColorStop(0, p.hi);
+      body.addColorStop(0.55, p.mid);
+      body.addColorStop(1, p.edge);
+      g.fillStyle = body;
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.8)';
+      g.beginPath();
+      g.arc(cx - r * 0.32, cy - r * 0.38, r * 0.2, 0, Math.PI * 2);
+      g.fill();
+      return c;
+    });
+  }
+
+  function drawCheatFoods(now) {
+    if (!cheatSprites) return;
+    var pulse = 1 + Math.sin((now || 0) / 240) * 0.1;
+    var size = CELL * 0.98 * pulse;
+    var half = size / 2;
+    cheatFoods.forEach(function (variant, idx) {
+      var x = idx % GRID;
+      var y = (idx / GRID) | 0;
+      var cx = x * CELL + CELL / 2;
+      var cy = y * CELL + CELL / 2;
+      ctx.drawImage(cheatSprites[variant % cheatSprites.length], cx - half, cy - half, size, size);
+    });
+  }
+
+  function drawCheatSnake(now) {
+    var len = snake.length;
+    var t = (now || 0) / 1000;
+    for (var i = len - 1; i >= 0; i--) {
+      var seg = snake[i];
+      var tt = len > 1 ? i / (len - 1) : 0; // 0 = 头，1 = 尾
+      var pad = 2.2 + tt * 1.6;
+      var x = seg.x * CELL + pad;
+      var y = seg.y * CELL + pad;
+      var w = CELL - pad * 2;
+      var h = CELL - pad * 2;
+      var radius = 8 - tt * 3;
+      var isHead = i === 0;
+      // 色相随时间循环（0→360），并沿身体错开形成彩虹
+      var hue = (t * 120 + i * 14) % 360;
+      var breathe = 0.5 + 0.5 * Math.sin(t * 4 + i * 0.6);
+      // 发光半径随呼吸正弦变化；使用纯色填充避免每节每帧创建渐变对象，降低移动端开销
+      var blur = (isHead ? 18 : 10) + breathe * (isHead ? 8 : 5);
+
+      ctx.shadowColor = 'hsl(' + hue + ', 100%, 60%)';
+      ctx.shadowBlur = blur;
+      ctx.fillStyle = 'hsl(' + hue + ', 92%, ' + (isHead ? 66 : 56) + '%)';
+      roundRect(x, y, w, h, radius);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      if (isHead) drawEyes(seg);
+    }
+  }
+
+  function foodOnSnake() {
+    for (var i = 0; i < snake.length; i++) {
+      if (snake[i].x === food.x && snake[i].y === food.y) return true;
+    }
+    return false;
+  }
+
+  function setCheatMode(on) {
+    cheatMode = !!on;
+    cheatBtn.classList.toggle('active', cheatMode);
+    cheatBtn.setAttribute('aria-pressed', cheatMode ? 'true' : 'false');
+    if (cheatMode) {
+      if (!cheatSprites) cheatSprites = makeBeanSprites();
+      buildCheatFoods();
+    } else {
+      cheatFoods.clear();
+      // 恢复正常单食物：若原食物被蛇身压住或处于通关态，则重新随机放置
+      if (state !== 'over' && (food.x < 0 || foodOnSnake())) placeFood();
+    }
+    draw(performance.now());
   }
 
   /* ---------------- 键盘控制 ---------------- */
@@ -582,6 +746,10 @@
       ensureAudio();
       beep(720, 0.07, 'triangle', 0.06);
     }
+  });
+
+  cheatBtn.addEventListener('click', function () {
+    setCheatMode(!cheatMode);
   });
 
   // 切到后台自动暂停，避免“回来就撞死”

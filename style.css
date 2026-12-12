@@ -283,6 +283,74 @@ body {
   -webkit-user-select: none;
 }
 
+/* ---------- 开挂版按钮（舞台右上角悬浮，不遮挡 HUD / 暂停键） ---------- */
+.cheat-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  padding: 7px 13px;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffd9c2;
+  background: rgba(28, 10, 14, 0.55);
+  border: 1px solid rgba(255, 122, 89, 0.55);
+  border-radius: 999px;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.7);
+  transition: transform 0.15s ease, background 0.2s ease, border-color 0.2s ease,
+    box-shadow 0.2s ease, color 0.2s ease;
+  touch-action: manipulation;
+}
+
+.cheat-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 160, 120, 0.85);
+}
+
+.cheat-btn:active {
+  transform: scale(0.94);
+}
+
+.cheat-btn:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
+.cheat-btn.active {
+  color: #fff7e6;
+  background: linear-gradient(135deg, #ff2d2d 0%, #ff7a18 55%, #ffc24b 100%);
+  border-color: #ffd76a;
+  box-shadow: 0 0 18px rgba(255, 64, 40, 0.85), 0 0 6px rgba(255, 215, 106, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  animation: cheat-glow 1.15s ease-in-out infinite;
+}
+
+@keyframes cheat-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 14px rgba(255, 64, 40, 0.7), 0 0 4px rgba(255, 215, 106, 0.7),
+      inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 26px rgba(255, 80, 40, 0.95), 0 0 10px rgba(255, 215, 106, 1),
+      inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  }
+}
+
+@media (max-width: 420px) {
+  .cheat-btn {
+    top: 8px;
+    right: 8px;
+    padding: 6px 10px;
+    font-size: 0.72rem;
+  }
+}
+
 /* ---------- 遮罩层 ---------- */
 .overlay {
   position: absolute;
@@ -503,6 +571,10 @@ kbd {
   }
 
   .overlay-card {
+    animation: none;
+  }
+
+  .cheat-btn.active {
     animation: none;
   }
 
