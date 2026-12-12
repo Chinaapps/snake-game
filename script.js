@@ -671,44 +671,44 @@
   // 关闭开挂时收拾蛇身：把无敌缠绕态整理成能正常继续的形状，避免一关就撞死
   function sanitizeAfterCheatOff() {
     if (!snake.length) return;
-    // 无敌模式下蛇身通常很长且缠绕，先收到安全长度，再保证前方让出通路
-    if (snake.length > MAX_SAFE_LEN) snake.length = MAX_SAFE_LEN;
-    var head = snake[0];
-    function occupied(x, y) {
-      for (var i = 1; i < snake.length; i++) {
-        if (snake[i].x === x && snake[i].y === y) return true;
-      }
-      return false;
+    var head = { x: snake[0].x, y: snake[0].y };
+    function outOfBoard(d) {
+      var x = head.x + d.x;
+      var y = head.y + d.y;
+      return x < 0 || y < 0 || x >= GRID || y >= GRID;
     }
-    var guard = GRID * GRID;
-    while (snake.length > 1 && guard > 0) {
-      guard -= 1;
-      var nx = head.x + dir.x;
-      var ny = head.y + dir.y;
-      var out = nx < 0 || ny < 0 || nx >= GRID || ny >= GRID;
-      if (!out && occupied(nx, ny)) {
-        snake.pop(); // 前方被自己占着，去掉尾巴直到让出通路
-        continue;
+    // 选一个“离墙最远”的朝向，避免关掉开挂后一路直冲撞墙（同距离时优先保持当前方向）
+    var cands = [dir, { x: dir.y, y: -dir.x }, { x: -dir.y, y: dir.x }, { x: -dir.x, y: -dir.y }];
+    var bestDir = dir;
+    var bestRoom = -1;
+    for (var c = 0; c < cands.length; c++) {
+      var d0 = cands[c];
+      var room = 0;
+      var px = head.x;
+      var py = head.y;
+      while (room < GRID) {
+        px += d0.x;
+        py += d0.y;
+        if (px < 0 || py < 0 || px >= GRID || py >= GRID) break;
+        room += 1;
       }
-      if (out) {
-        // 前方是墙：换一个能走的朝向（先侧向，再反向）
-        var cands = [
-          { x: dir.y, y: -dir.x },
-          { x: -dir.y, y: dir.x },
-          { x: -dir.x, y: -dir.y }
-        ];
-        for (var k = 0; k < cands.length; k++) {
-          var cx = head.x + cands[k].x;
-          var cy = head.y + cands[k].y;
-          if (cx < 0 || cy < 0 || cx >= GRID || cy >= GRID) continue;
-          if (occupied(cx, cy)) continue;
-          dir = cands[k];
-          dirQueue = [];
-          break;
-        }
+      if (room > bestRoom) {
+        bestRoom = room;
+        bestDir = d0;
       }
-      break;
     }
+    dir = bestDir;
+    dirQueue = [];
+    // 把无敌期缠绕的蛇身整理成“拖在头后方的一条直线”，保证关闭后不会立刻撞自己
+    var len = Math.min(snake.length, MAX_SAFE_LEN);
+    var rebuilt = [head];
+    for (var k = 1; k < len; k++) {
+      rebuilt.push({
+        x: ((head.x - dir.x * k) % GRID + GRID) % GRID,
+        y: ((head.y - dir.y * k) % GRID + GRID) % GRID
+      });
+    }
+    snake = rebuilt;
   }
 
   function setCheatMode(on) {
